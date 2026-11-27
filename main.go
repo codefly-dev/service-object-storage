@@ -61,12 +61,13 @@ const gatewayImageOverrideEnv = "SOS_GATEWAY_IMAGE"
 // reports whether it came from the override. An override is built locally and
 // never pushed, so it is reachable through the Docker daemon rather than a
 // registry and carries the single platform the daemon holds.
-func effectiveGatewayImage() (*resources.DockerImage, bool, error) {
+func effectiveGatewayImage(ctx context.Context) (*resources.DockerImage, bool, error) {
 	if override := os.Getenv(gatewayImageOverrideEnv); override != "" {
 		return &resources.DockerImage{Name: override}, true, nil
 	}
 	if branch := os.Getenv("CODEFLY_LOCAL_SOURCE_BRANCH"); branch != "" {
-		return nil, false, fmt.Errorf("local source branch %q requires the Object Storage gateway built from its selected checkout: set %s to the local image", branch, gatewayImageOverrideEnv)
+		image, err := selectedGatewayImage(ctx)
+		return image, true, err
 	}
 	return gatewayImage, false, nil
 }

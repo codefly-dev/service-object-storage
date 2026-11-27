@@ -14,8 +14,15 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
     -o /out/service-object-storage ./cmd/service-object-storage
 
-FROM gcr.io/distroless/static:nonroot
-COPY --from=build /out/service-object-storage /service-object-storage
+FROM gcr.io/distroless/static:nonroot AS runtime-base
 # The gRPC listen port; SOS_LISTEN can override it.
 EXPOSE 9464
 ENTRYPOINT ["/service-object-storage"]
+
+# Codefly compiles the gateway with its selected sibling Go modules and supplies
+# just that binary as the build context for local-runtime.
+FROM runtime-base AS local-runtime
+COPY service-object-storage /service-object-storage
+
+FROM runtime-base AS release
+COPY --from=build /out/service-object-storage /service-object-storage

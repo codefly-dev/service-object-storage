@@ -8,7 +8,7 @@
 //
 //	SOS_GATEWAY_IMAGE=<locally-built gateway image> go test -tags e2e .
 //
-// The Put/Get test uses the agent's locked gateway when the override is unset.
+// Without an override, a selected branch builds the gateway; ordinary runs use the lock.
 package main
 
 import (
@@ -95,6 +95,15 @@ func TestRuntimeEndToEndPutGet(t *testing.T) {
 	// port is for the agent on this host alone and stays loopback-only.
 	gatewayID, err := rt.gatewayEnv.ContainerID()
 	require.NoError(t, err)
+	if branch := os.Getenv("CODEFLY_LOCAL_SOURCE_BRANCH"); branch != "" && os.Getenv(gatewayImageOverrideEnv) == "" {
+		labels, err := exec.Command("docker", "inspect", "--format", "{{json .Config.Labels}}", gatewayID).Output()
+		require.NoError(t, err)
+		var receipt map[string]string
+		require.NoError(t, json.Unmarshal(labels, &receipt))
+		require.Equal(t, branch, receipt["dev.codefly.source.branch"])
+		require.Regexp(t, "^[0-9a-f]{40}$", receipt["org.opencontainers.image.revision"])
+		require.Regexp(t, "^[0-9a-f]{40}$", receipt["dev.codefly.source.tree"])
+	}
 	requirePublishedOnAllInterfaces(t, gatewayID, gatewayContainerPort)
 	minioID, err := rt.minioEnv.ContainerID()
 	require.NoError(t, err)
@@ -532,7 +541,7 @@ func TestGatewayStartFailureIsOwnedByRuntime(t *testing.T) {
 
 	containerName := dockerrun.ContainerName(rt.UniqueWithWorkspace() + "-gateway")
 
-	image, _, err := effectiveGatewayImage()
+	image, _, err := effectiveGatewayImage(ctx)
 	require.NoError(t, err)
 	require.Error(t, rt.startGateway(ctx, port, image))
 	require.NotNil(t, rt.gatewayEnv,

@@ -135,7 +135,7 @@ func (s *Builder) SBOM(ctx context.Context, req *builderv1.SBOMRequest) (*builde
 // reads too, so the evidence a release publishes describes the same images the
 // agent reports.
 func (s *Builder) imageSubjects(ctx context.Context) ([]*builderv1.ImageSubject, error) {
-	image, overridden, err := effectiveGatewayImage()
+	image, overridden, err := effectiveGatewayImage(ctx)
 	if err != nil {
 		return nil, err
 	}

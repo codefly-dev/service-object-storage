@@ -929,11 +929,13 @@ for one never stands in for the other. MinIO backs local runs and never reaches
 a deployment manifest, so it is deliberately not inventoried: reporting it would
 claim coverage of something the deployed service does not run.
 
-With Codefly local branch selection, build the gateway from the selected
-Object Storage checkout and set `SOS_GATEWAY_IMAGE` to its local Docker tag.
-The runtime checks the local daemon before starting MinIO and runs the image
-by its immutable ID. Without the override, a branch-selected run fails and
-names the missing gateway. Ordinary runs use the gateway release lock.
+With Codefly local branch selection, the runtime compiles the gateway from the
+selected Object Storage checkout and its sibling Go modules, using the Linux
+architecture of the local Docker daemon. It packages the binary in the
+gateway Dockerfile's runtime image and starts the resulting immutable image
+ID. The build reports the checkout, branch, commit, tree and dirty state.
+Set `SOS_GATEWAY_IMAGE` to test a specific locally prepared image instead.
+Ordinary runs use the gateway release lock.
 
 `SOS_GATEWAY_IMAGE` is honored. An override is a local build no registry serves,
 so it is inventoried through the Docker daemon — which needs `syft` on PATH —

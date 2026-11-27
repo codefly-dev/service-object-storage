@@ -202,7 +202,7 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 		return s.Runtime.InitError(err)
 	}
 
-	image, local, err := effectiveGatewayImage()
+	image, local, err := effectiveGatewayImage(ctx)
 	if err != nil {
 		return s.Runtime.InitError(err)
 	}
