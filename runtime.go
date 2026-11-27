@@ -25,6 +25,7 @@ import (
 	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 
 	"github.com/codefly-dev/core/agents/services"
+	"github.com/codefly-dev/core/agents/services/sbom"
 	"github.com/codefly-dev/core/resources"
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
 	"github.com/codefly-dev/core/wool"
@@ -201,6 +202,20 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 		return s.Runtime.InitError(err)
 	}
 
+	image, local, err := effectiveGatewayImage()
+	if err != nil {
+		return s.Runtime.InitError(err)
+	}
+	if local && os.Getenv("CODEFLY_LOCAL_SOURCE_BRANCH") != "" {
+		// Bind the local run to the image currently behind its tag. A missing
+		// image fails here before MinIO starts or Docker can pull a registry tag.
+		id, err := sbom.LocalImageID(ctx, image.FullName())
+		if err != nil {
+			return s.Runtime.InitError(err)
+		}
+		image = &resources.DockerImage{Name: id}
+	}
+
 	// Project credentials before any container exists: a missing or unreadable
 	// key file must fail with its own cause rather than as a gateway that comes
 	// up and cannot authenticate.
@@ -230,7 +245,7 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 		return s.Runtime.InitError(err)
 	}
 
-	if err = s.startGateway(ctx, uint16(instance.Port)); err != nil {
+	if err = s.startGateway(ctx, uint16(instance.Port), image); err != nil {
 		s.rollbackInit(ctx)
 		return s.Runtime.InitError(err)
 	}
@@ -565,9 +580,7 @@ func (s *Runtime) rollbackInit(ctx context.Context) {
 
 // startGateway runs the gateway container, mapping the assigned host port onto
 // the gateway's listen port and pointing it at the resolved backend.
-func (s *Runtime) startGateway(ctx context.Context, hostPort uint16) error {
-	image, _ := effectiveGatewayImage()
-
+func (s *Runtime) startGateway(ctx context.Context, hostPort uint16, image *resources.DockerImage) error {
 	runner, err := dockerrun.NewDockerHeadlessEnvironment(ctx, image, s.UniqueWithWorkspace()+"-gateway")
 	if err != nil {
 		return s.Wool.Wrapf(err, "cannot create gateway environment")

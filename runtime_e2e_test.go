@@ -532,7 +532,9 @@ func TestGatewayStartFailureIsOwnedByRuntime(t *testing.T) {
 
 	containerName := dockerrun.ContainerName(rt.UniqueWithWorkspace() + "-gateway")
 
-	require.Error(t, rt.startGateway(ctx, port))
+	image, _, err := effectiveGatewayImage()
+	require.NoError(t, err)
+	require.Error(t, rt.startGateway(ctx, port, image))
 	require.NotNil(t, rt.gatewayEnv,
 		"the Runtime must own the environment it created, or nothing can release it")
 

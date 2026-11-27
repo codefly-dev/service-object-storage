@@ -63,3 +63,22 @@ func TestGatewayImageMatchesTheLockOnDisk(t *testing.T) {
 		t.Errorf("gateway image = %q, want the recorded %q", got, want)
 	}
 }
+
+func TestSourceBranchRequiresLocalGateway(t *testing.T) {
+	t.Setenv("CODEFLY_LOCAL_SOURCE_BRANCH", "feature/revenge")
+	t.Setenv(gatewayImageOverrideEnv, "")
+	if _, _, err := effectiveGatewayImage(); err == nil {
+		t.Fatal("selected branch accepted the published gateway")
+	}
+	t.Setenv(gatewayImageOverrideEnv, "storage:local")
+	image, local, err := effectiveGatewayImage()
+	if err != nil || !local || image.FullName() != "storage:local" {
+		t.Fatalf("local gateway = %v, %t, %v", image, local, err)
+	}
+	t.Setenv("CODEFLY_LOCAL_SOURCE_BRANCH", "")
+	t.Setenv(gatewayImageOverrideEnv, "")
+	image, local, err = effectiveGatewayImage()
+	if err != nil || local || image != gatewayImage {
+		t.Fatalf("default gateway = %v, %t, %v", image, local, err)
+	}
+}
