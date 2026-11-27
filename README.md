@@ -998,3 +998,7 @@ internal/config/             env configuration
 cmd/service-object-storage/  the server binary
 libs/go/                     client library for confined stores (see libs/go/README.md)
 ```
+
+### Local bridge ownership
+
+The local MinIO gateway and server share a Docker bridge. When Codefly supplies a recovery identity, the agent labels a new bridge with the same exact scope and workspace namespace as its containers. This lets permanent teardown recover the bridge after the agent exits. A normal stop keeps the containers and their bridge for restart.

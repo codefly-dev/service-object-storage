@@ -10,6 +10,7 @@ import (
 	"github.com/moby/moby/client"
 
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
+	"github.com/codefly-dev/core/runners/recoveryscope"
 )
 
 // minioNetworkAlias is the name the gateway dials MinIO by on the service's own
@@ -89,13 +90,18 @@ func ensureNetwork(ctx context.Context, cli dockerNetworks, name string) error {
 	if !errdefs.IsNotFound(err) {
 		return fmt.Errorf("inspect network %s: %w", name, err)
 	}
-	_, createErr := cli.NetworkCreate(ctx, name, client.NetworkCreateOptions{
-		Driver: "bridge",
-		Labels: map[string]string{
-			dockerrun.LabelCodeflyOwner: "true",
-			dockerrun.LabelCodeflyName:  name,
-		},
-	})
+	scope, namespace, err := recoveryscope.Inherited()
+	if err != nil {
+		return fmt.Errorf("resolve network ownership: %w", err)
+	}
+	labels := map[string]string{dockerrun.LabelCodeflyOwner: "true", dockerrun.LabelCodeflyName: name}
+	if scope != "" {
+		labels[dockerrun.LabelCodeflyRecoveryScope] = scope
+	}
+	if namespace != "" {
+		labels[dockerrun.LabelCodeflyRecoveryNamespace] = namespace
+	}
+	_, createErr := cli.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: "bridge", Labels: labels})
 	if createErr == nil {
 		return nil
 	}
