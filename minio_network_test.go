@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/containerd/errdefs"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
+	"github.com/codefly-dev/core/runners/recoveryscope"
 )
 
 // fakeNetworks is a Docker daemon's network table: name → attached container
@@ -105,6 +108,8 @@ func newNetworkRuntime(t *testing.T, fake *fakeNetworks) *Runtime {
 // service, named like its containers, with MinIO under its alias and the
 // gateway beside it, and every client the steps open is closed.
 func TestMinIONetworkIsSharedByAlias(t *testing.T) {
+	scope, namespace := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	t.Setenv(recoveryscope.EnvironmentVariable, recoveryscope.Marker(os.Getpid(), scope, namespace))
 	fake := newFakeNetworks()
 	rt := newNetworkRuntime(t, fake)
 	ctx := context.Background()
@@ -117,6 +122,8 @@ func TestMinIONetworkIsSharedByAlias(t *testing.T) {
 	require.Equal(t, name, rt.minioNetwork)
 	require.Len(t, fake.created, 1, "the second join reuses the network")
 	require.Equal(t, "bridge", fake.created[0].Driver)
+	require.Equal(t, scope, fake.created[0].Labels[dockerrun.LabelCodeflyRecoveryScope])
+	require.Equal(t, namespace, fake.created[0].Labels[dockerrun.LabelCodeflyRecoveryNamespace])
 	require.Equal(t, "true", fake.created[0].Labels[dockerrun.LabelCodeflyOwner])
 	require.Equal(t, []string{minioNetworkAlias}, fake.networks[name]["minio-id"])
 	require.Contains(t, fake.networks[name], "gateway-id")
