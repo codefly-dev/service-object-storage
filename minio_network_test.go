@@ -96,8 +96,14 @@ func (f *fakeNetworks) Close() error {
 	return nil
 }
 
+// newNetworkRuntime is a Runtime over a fake daemon. Under `codefly agent ci`
+// the test binary is a grandchild of the CLI's agent and inherits a recovery
+// marker that names that launcher, which Core refuses for any other process.
+// Nothing here is the launcher's to own, so the runtime starts with no marker;
+// a test that asserts ownership labels projects its own afterwards.
 func newNetworkRuntime(t *testing.T, fake *fakeNetworks) *Runtime {
 	t.Helper()
+	t.Setenv(recoveryscope.EnvironmentVariable, "")
 	rt := newProjectionRuntime(t, t.TempDir(), "")
 	rt.conf.backend = "minio"
 	rt.networkClient = func() (dockerNetworks, error) { return fake, nil }
@@ -109,9 +115,9 @@ func newNetworkRuntime(t *testing.T, fake *fakeNetworks) *Runtime {
 // gateway beside it, and every client the steps open is closed.
 func TestMinIONetworkIsSharedByAlias(t *testing.T) {
 	scope, namespace := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	t.Setenv(recoveryscope.EnvironmentVariable, recoveryscope.Marker(os.Getpid(), scope, namespace))
 	fake := newFakeNetworks()
 	rt := newNetworkRuntime(t, fake)
+	t.Setenv(recoveryscope.EnvironmentVariable, recoveryscope.Marker(os.Getpid(), scope, namespace))
 	ctx := context.Background()
 
 	require.NoError(t, rt.joinMinIONetwork(ctx, "minio-id", minioNetworkAlias))
