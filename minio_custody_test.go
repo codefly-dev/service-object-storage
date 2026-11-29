@@ -329,6 +329,9 @@ func TestMinIORejectsUserMappingBeforeCustodyMutation(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	t.Setenv("CODEFLY_HOME", home)
+	// The daemon is this test's own; a recovery marker inherited from the
+	// process that launched the test run names that launcher and is refused.
+	t.Setenv(recoveryscope.EnvironmentVariable, "")
 	// Short independent socket path fits Darwin's sockaddr_un limit.
 	socketDir, err := os.MkdirTemp("/tmp", "sos27-daemon-")
 	require.NoError(t, err)
