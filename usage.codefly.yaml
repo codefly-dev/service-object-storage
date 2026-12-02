@@ -1,0 +1,217 @@
+# What the object-storage agent tells the code that CONSUMES an object-storage
+# service it manages (codefly/usage/v1, read by codefly-dev/core
+# contracts/usage). This is not AGENTS.md: that file is for whoever changes
+# this repository.
+#
+# Every rule starts as a warning. One becomes an error no sooner than the
+# release after the one that introduced it, so pinning a newer agent never
+# fails a consumer that had no release in which to hear about the rule.
+schema: codefly/usage/v1
+summary: >-
+  Reach object storage only through the gateway's gRPC API (codefly/storage/v1),
+  and in Go through the Store of libs/go. The gateway holds the store's
+  credentials and absorbs the differences between MinIO, S3, GCS and Azure; the
+  Store builds every key from the verified caller's Binding. A cloud SDK, a
+  credential of your own or a key you wrote yourself has none of that.
+rules:
+  - id: OS-SDK-001
+    title: Reach the store through the gateway, never a cloud SDK
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      Local and test runs are always MinIO and a deployment names S3, GCS or
+      Azure. Code that links a store's SDK works on the one store it was
+      written against, needs that store's credentials in the application, and
+      skips the gateway's key prefix, its normalized errors, its Watch events
+      and every scoped session. A write made straight to the bucket is one no
+      Watch consumer hears about.
+    do: >-
+      Declare the object-storage service as a service-dependency and call its
+      codefly/storage/v1 gRPC API. In Go, give the generated client to
+      objectstorage.NewStore once, at the composition root. Move a large
+      object with a presigned URL over plain HTTP. Read a tenant's own bucket
+      with a bound call (a Binding on Stat, Get, GetMany or List), which needs
+      no store client either.
+    dont: >-
+      Import the AWS, Google Cloud, Azure or MinIO storage SDK, or a
+      multi-cloud blob library, in application code.
+    docs: README.md
+    detect:
+      - language: go
+        forbid-import:
+          - github.com/aws/aws-sdk-go-v2/service/s3
+          - github.com/aws/aws-sdk-go-v2/feature/s3/manager
+          - github.com/aws/aws-sdk-go/service/s3
+          - cloud.google.com/go/storage
+          - github.com/Azure/azure-sdk-for-go/sdk/storage/azblob
+          - github.com/minio/minio-go
+          - gocloud.dev/blob
+    except-paths:
+      - "**/*_test.go"
+      - "**/testdata/**"
+
+  - id: OS-CONFIG-001
+    title: Take the endpoint and the token from the configuration codefly delivers
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      The agent generates a fresh gateway token on every local run and
+      allocates the endpoint, then delivers both in the object-storage
+      configuration group. A token or address written into code or copied from
+      an earlier run is refused (UNAUTHENTICATED) or unreachable on the next
+      one. The store's own keys (SOS_ACCESS_KEY, SOS_SECRET_KEY, SOS_AZURE_KEY)
+      are the gateway's configuration: they reach the whole bucket and are
+      never delivered to a consumer.
+    do: >-
+      Read endpoint (or connection) and token from the object-storage
+      configuration of the dependency, and send the token as the
+      x-codefly-token gRPC metadata header on every call when one is
+      delivered. A deployment delivers none: the cluster admits the caller
+      there.
+    dont: >-
+      Hardcode the gateway's address or token, keep either across runs, or
+      read the store's bucket, endpoint or keys from SOS_* variables, a cloud
+      credential chain or another service's configuration.
+    docs: README.md
+
+  - id: OS-STORE-001
+    title: Give handlers the Store, never the gateway client or a key
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      The Store confines each call to its Binding by building the key itself.
+      The gateway client it was built from is not confined: whoever holds it
+      reads and writes any key the gateway reaches, in every partition. A key
+      assembled by hand also escapes the key convention, so erasing a
+      principal by prefix misses it and RequireLayout reports it as a stray.
+    do: >-
+      Dial the gateway once, pass the client to objectstorage.NewStore with a
+      base and a Binder, and hand the Store to handlers. Address objects by
+      reference: Own, Shared, Of or Content, with In to pick a scope. Run
+      objectscopetest.Prove and objectscopetest.RequireLayout in the module's
+      own test suite.
+    dont: >-
+      Store the gateway client on a handler or a server, pass a key string
+      into or out of a handler, or build a key by joining a tenant or user
+      identifier into a path.
+    docs: libs/go/README.md
+
+  - id: OS-BINDER-001
+    title: Derive the Binding of each call from its verified caller
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      A Binding is the partition, principal, reach, mode and access of one
+      call. FixedBinder answers every request with the same one, so a request
+      path built on it serves every caller as a single principal, and with
+      Mode Privileged lets each of them read and write every other
+      principal's objects in the scope.
+    do: >-
+      Implement Binder (or use BinderFunc) to return the Binding your
+      authentication layer decided for the request in the context: Strict for
+      an ordinary caller, Access Read for one that may not write. Keep
+      FixedBinder for tests and for a process that is one caller by
+      construction, such as a job running as a scope's own principal, and
+      record an exception for that file.
+    dont: >-
+      Pass FixedBinder to a Store that serves requests, or choose the mode or
+      the partition inside a handler.
+    docs: libs/go/README.md
+    detect:
+      - language: go
+        forbid-call:
+          - github.com/codefly-dev/service-object-storage/libs/go.FixedBinder
+        # The library's path ends in "go"; its package is objectstorage.
+        names:
+          github.com/codefly-dev/service-object-storage/libs/go: objectstorage
+    except-paths:
+      - "**/*_test.go"
+      - "**/testdata/**"
+
+  - id: OS-MAINT-001
+    title: Keep Maintenance out of request handlers
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      Maintenance resolves no Binding: it lists, exports and erases across
+      every partition, scope and principal of its base, and what it may touch
+      is decided only by who was handed it. A request handler holding it
+      answers one caller with the reach of all of them.
+    do: >-
+      Call objectstorage.NewMaintenance at the composition root of the job
+      that owns departures, sweeps or audits, and pass it to that job alone.
+      It lists whole bases, which no scoped session covers, so run it against
+      a gateway whose scoped sessions are off or allow.
+    dont: >-
+      Store a Maintenance on a handler, a server or anything a request can
+      reach, or construct one inside a request.
+    docs: libs/go/README.md
+
+  - id: OS-SESSION-001
+    title: Under scoped sessions, name the scope and the mode of the verb
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      A gateway running scoped sessions makes each call with a short-lived
+      credential confined to one base, partition and scope in one mode, and
+      the store refuses anything else. There is no fallback to the gateway's
+      own credential: under require a call that names no scope is refused
+      (SCOPE_REQUIRED), and a call in the wrong mode is refused by the store
+      (CREDENTIAL_REJECTED). An ingest session cannot read back what it wrote.
+    do: >-
+      In Go, open the Store with objectstorage.WithGatewaySessions; it names
+      the scope and picks the mode for every call. Without the library, set
+      scope on each request: SCOPE_MODE_READ for Stat, Get, GetMany and List,
+      SCOPE_MODE_INGEST for Put, SCOPE_MODE_MAINTENANCE for Copy and Delete.
+      Read scoped_sessions from Capabilities at start and fail there if it is
+      not what the service needs. Adopt under allow, then move the gateway to
+      require.
+    dont: >-
+      Read or stat in ingest mode, copy between two scopes, combine
+      WithGatewaySessions with WithReaderSessions, or use Watch under
+      require. Do not rely on scoped sessions on a backend other than MinIO:
+      the gateway refuses to start with them there.
+    docs: README.md
+
+  - id: OS-PRESIGN-001
+    title: Bound every presigned URL and check what an upload left
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      A presigned URL works for whoever holds it until it expires and nothing
+      revokes it earlier. A presigned PUT binds the key and the lifetime only,
+      so its holder may upload any bytes of any size and type. An upload made
+      through a URL does not pass through the gateway, so it produces no Watch
+      event.
+    do: >-
+      Ask for the shortest lifetime the transfer needs; the Store refuses one
+      over its limit (15 minutes unless WithPresignLimit says otherwise).
+      Write through Put when the object is small or a Watch consumer must hear
+      of it. After a presigned upload, Head the object and check its size and
+      type before recording it. On MinIO, bind the type with PresignPutTyped
+      and the size with PresignPost.
+    dont: >-
+      Record a presigned upload as stored without reading it back, hand out a
+      URL as a long-lived link, or expect a size or type bound on S3, GCS or
+      Azure: the gateway answers UNIMPLEMENTED rather than sign one unbounded.
+    docs: libs/go/README.md
+
+  - id: OS-WATCH-001
+    title: Treat Watch as a hint and reconcile against List
+    severity: warn
+    since: 0.0.24
+    rationale: >-
+      Watch carries the Put and Delete calls served by the one gateway replica
+      the stream is connected to. It misses writes served by another replica,
+      writes made to the bucket directly and uploads through a presigned URL,
+      and a consumer that falls behind is dropped with RESOURCE_EXHAUSTED
+      (WATCH_CONSUMER_BEHIND). State built from Watch alone drifts from the
+      bucket.
+    do: >-
+      Use an event to react sooner, and List the prefix periodically and
+      after every dropped or ended stream to find what was missed, then watch
+      again. A consumer that needs every write across replicas subscribes to
+      the backing store's own notifications.
+    dont: >-
+      Treat Watch as a log, or delete or skip work because no event arrived.
+    docs: README.md
