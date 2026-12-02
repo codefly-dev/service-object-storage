@@ -207,8 +207,9 @@ func (s *Service) GetAgentInformation(ctx context.Context, _ *agentv1.AgentInfor
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	advertisement := services.Advertisement{
-		Backends: runnersbase.BackendSupport{Docker: true},
-		ReadMe:   readme,
+		Backends:      runnersbase.BackendSupport{Docker: true},
+		ReadMe:        readme,
+		UsageContract: usageContract,
 		Config: []*agentv1.ConfigurationValueDetail{
 			{
 				Name: "object-storage", Description: "object-storage gateway endpoint",
@@ -369,3 +370,11 @@ var minioImageLockJSON []byte
 
 //go:embed templates/agent
 var readmeFS embed.FS
+
+// usageContract is what this agent tells the code that CONSUMES an
+// object-storage service it manages (usage.codefly.yaml, codefly/usage/v1). It
+// is advertised verbatim; usage_contract_test.go holds it to the contract's own
+// rules and to the library it describes.
+//
+//go:embed usage.codefly.yaml
+var usageContract string
