@@ -3,17 +3,15 @@ package server_test
 import (
 	"context"
 	"io"
-	"net"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	agenttesting "github.com/codefly-dev/core/agents/testing"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
 	"github.com/codefly-dev/service-object-storage/internal/backend"
@@ -40,19 +38,9 @@ func newTestClientFor(t *testing.T, be backend.Backend) storagev1.ObjectStorageC
 
 func newTestClientForServer(t *testing.T, srv *server.Server) storagev1.ObjectStorageClient {
 	t.Helper()
-	lis := bufconn.Listen(1 << 20)
-
-	s := grpc.NewServer()
-	storagev1.RegisterObjectStorageServer(s, srv)
-	go func() { _ = s.Serve(lis) }()
-
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(); s.Stop() })
+	conn := agenttesting.GRPCConnection(t, func(registrar grpc.ServiceRegistrar) {
+		storagev1.RegisterObjectStorageServer(registrar, srv)
+	})
 	return storagev1.NewObjectStorageClient(conn)
 }
 

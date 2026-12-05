@@ -14,8 +14,7 @@ import (
 // gateway is the last thing Init starts, so for the whole MinIO start — a
 // container, a network, a bucket — the port belonged to nobody, and the probe
 // that picked MinIO's own port, or any process binding port 0 on this machine,
-// could be handed it: "failed to bind host port 0.0.0.0:57062/tcp: address
-// already in use". So Init binds the port before anything else and keeps it
+// could be handed it, leaving Docker unable to bind the occupied host port. So Init binds the port before anything else and keeps it
 // bound until the one step that gives it to Docker.
 //
 // What is left is that step. Docker binds the port itself and cannot inherit a

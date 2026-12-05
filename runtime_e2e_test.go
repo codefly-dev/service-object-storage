@@ -31,7 +31,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codefly-dev/core/callertoken"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
@@ -40,18 +39,18 @@ import (
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
 	"github.com/codefly-dev/core/shared"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
+	objectstorage "github.com/codefly-dev/service-object-storage/libs/go"
 )
 
 // TestRuntimeEndToEndPutGet scaffolds a service through the Builder, drives the
 // Runtime lifecycle against the real containers, and round-trips bytes through
 // the started gateway — the honest end-to-end path a consumer takes.
 func TestRuntimeEndToEndPutGet(t *testing.T) {
+	t.Setenv(resources.EnvironmentPrefix, resources.LocalEnvironment().Name)
 	ctx := context.Background()
 
 	rt, networkMappings, runtimeContext := loadedRuntime(t, ctx)
@@ -132,12 +131,9 @@ func TestRuntimeEndToEndPutGet(t *testing.T) {
 	// the backend.
 	requireUnauthenticatedPeerIsRefused(t, endpoint)
 
-	conn, err := grpc.NewClient(endpoint,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		callertoken.DialOption(token))
+	client, conn, err := objectstorage.OpenGateway(ctx, endpoint, token)
 	require.NoError(t, err)
 	defer conn.Close()
-	client := storagev1.NewObjectStorageClient(conn)
 
 	key := "e2e/hello.txt"
 	payload := []byte("real bytes through the agent runtime")
@@ -236,15 +232,13 @@ func requireTokenIsSecret(t *testing.T, conf *basev1.Configuration, token string
 // above: reachable, but useless without the session token.
 func requireUnauthenticatedPeerIsRefused(t *testing.T, endpoint string) {
 	t.Helper()
-	peers := map[string][]grpc.DialOption{
-		"no credentials": nil,
-		"wrong token":    {callertoken.DialOption("0000000000000000000000000000000000000000000000000000000000000000")},
+	peers := map[string]string{
+		"no credentials": "",
+		"wrong token":    strings.Repeat("0", 64),
 	}
-	for peerName, extra := range peers {
-		conn, err := grpc.NewClient(endpoint,
-			append(extra, grpc.WithTransportCredentials(insecure.NewCredentials()))...)
+	for peerName, token := range peers {
+		client, conn, err := objectstorage.OpenGateway(t.Context(), endpoint, token)
 		require.NoError(t, err)
-		client := storagev1.NewObjectStorageClient(conn)
 
 		for rpcName, call := range map[string]func(context.Context, storagev1.ObjectStorageClient) error{
 			"Capabilities": func(ctx context.Context, c storagev1.ObjectStorageClient) error {

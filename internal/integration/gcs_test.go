@@ -4,10 +4,11 @@
 // fake-gcs-server, the emulator the Go storage SDK speaks to natively through
 // STORAGE_EMULATOR_HOST:
 //
-//	docker run -d --name fake-gcs -p 4443:4443 \
+//	docker run -d --name fake-gcs -p 127.0.0.1::4443 \
 //	  fsouza/fake-gcs-server@sha256:d47b4cf8b87006cab8fbbecfa5f06a2a3c5722e464abddc0d107729663d40ec4 \
-//	  -scheme http -public-host localhost:4443
-//	STORAGE_EMULATOR_HOST=localhost:4443 GCS_BUCKET=sos-test \
+//	  -scheme http -public-host localhost
+//	gcs_mapping=$(docker port fake-gcs 4443/tcp)
+//	STORAGE_EMULATOR_HOST="localhost:${gcs_mapping##*:}" GCS_BUCKET=sos-test \
 //	  go test -tags integration -count=1 -v -run GCS ./internal/integration/...
 //
 // What it proves: the backend opens with NO key file (the configuration a
@@ -21,18 +22,16 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"testing"
 	"time"
 
 	gcs "cloud.google.com/go/storage"
+	agenttesting "github.com/codefly-dev/core/agents/testing"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
 	"github.com/codefly-dev/service-object-storage/internal/backend"
@@ -76,17 +75,10 @@ func newGCSStack(t *testing.T, bucket, prefix string) storagev1.ObjectStorageCli
 	require.NoError(t, err)
 	hub := events.NewHub()
 
-	lis := bufconn.Listen(1 << 20)
-	s := grpc.NewServer()
-	storagev1.RegisterObjectStorageServer(s, server.New(be, hub, probetest.Monitor(t, be)))
-	go func() { _ = s.Serve(lis) }()
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(); s.Stop(); hub.Close(); _ = be.Close() })
+	t.Cleanup(func() { hub.Close(); _ = be.Close() })
+	conn := agenttesting.GRPCConnection(t, func(registrar grpc.ServiceRegistrar) {
+		storagev1.RegisterObjectStorageServer(registrar, server.New(be, hub, probetest.Monitor(t, be)))
+	})
 	return storagev1.NewObjectStorageClient(conn)
 }
 
@@ -209,15 +201,10 @@ func TestGCSBoundAccessToken(t *testing.T) {
 	be, err := mem.New(ctx, backend.Config{})
 	require.NoError(t, err)
 	hub := events.NewHub()
-	lis := bufconn.Listen(1 << 20)
-	s := grpc.NewServer()
-	storagev1.RegisterObjectStorageServer(s, server.New(be, hub, probetest.Monitor(t, be)).AdmitComposed(composed))
-	go func() { _ = s.Serve(lis) }()
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(); s.Stop(); hub.Close() })
+	t.Cleanup(func() { hub.Close() })
+	conn := agenttesting.GRPCConnection(t, func(registrar grpc.ServiceRegistrar) {
+		storagev1.RegisterObjectStorageServer(registrar, server.New(be, hub, probetest.Monitor(t, be)).AdmitComposed(composed))
+	})
 	c := storagev1.NewObjectStorageClient(conn)
 
 	binding := &storagev1.Binding{Kind: "gcs", Endpoint: "http://" + host, Bucket: bucket, Prefix: prefix,

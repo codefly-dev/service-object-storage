@@ -7,15 +7,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"net"
 	"os"
 	"testing"
 
+	agenttesting "github.com/codefly-dev/core/agents/testing"
 	miniogo "github.com/minio/minio-go/v7"
 	miniocreds "github.com/minio/minio-go/v7/pkg/credentials"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/test/bufconn"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
 	"github.com/codefly-dev/service-object-storage/internal/backend"
@@ -30,19 +28,10 @@ import (
 func serve(t *testing.T, be backend.Backend) storagev1.ObjectStorageClient {
 	t.Helper()
 	hub := events.NewHub()
-	listener := bufconn.Listen(1 << 20)
-	grpcServer := grpc.NewServer()
-	storagev1.RegisterObjectStorageServer(grpcServer, server.New(be, hub, probetest.Monitor(t, be)))
-	go func() { _ = grpcServer.Serve(listener) }()
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(); grpcServer.Stop(); hub.Close(); _ = be.Close() })
+	t.Cleanup(func() { hub.Close(); _ = be.Close() })
+	conn := agenttesting.GRPCConnection(t, func(registrar grpc.ServiceRegistrar) {
+		storagev1.RegisterObjectStorageServer(registrar, server.New(be, hub, probetest.Monitor(t, be)))
+	})
 	return storagev1.NewObjectStorageClient(conn)
 }
 

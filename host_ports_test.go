@@ -33,7 +33,7 @@ func (e *portObservingEnvironment) Init(ctx context.Context) error {
 }
 
 // TestGatewayPortIsHeldWhileMinIOStarts pins the port race a composed run hit:
-// "failed to bind host port 0.0.0.0:57062/tcp: address already in use". The
+// Docker failed to bind a host port already in use. The
 // gateway's port was free from Init's first line to the gateway's start, and
 // MinIO's port was a probe closed before use, so the kernel could hand either
 // to someone else — the probe included. Each port is bound by the agent from

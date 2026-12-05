@@ -17,13 +17,13 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	agenttesting "github.com/codefly-dev/core/agents/testing"
 	objectstorage "github.com/codefly-dev/service-object-storage/libs/go"
 	"github.com/codefly-dev/service-object-storage/libs/go/miniosession"
 	"github.com/codefly-dev/service-object-storage/libs/go/objectkey"
@@ -33,9 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
 	"github.com/codefly-dev/service-object-storage/internal/backend"
@@ -93,17 +91,10 @@ func newStack(t *testing.T) storagev1.ObjectStorageClient {
 	composed, err := egress.ParseComposed(byName(endpoint))
 	require.NoError(t, err)
 
-	lis := bufconn.Listen(1 << 20)
-	s := grpc.NewServer()
-	storagev1.RegisterObjectStorageServer(s, server.New(be, hub, probetest.Monitor(t, be)).AdmitComposed(composed))
-	go func() { _ = s.Serve(lis) }()
-	conn, err := grpc.NewClient(
-		"passthrough:///bufnet",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(); s.Stop(); hub.Close(); _ = be.Close() })
+	t.Cleanup(func() { hub.Close(); _ = be.Close() })
+	conn := agenttesting.GRPCConnection(t, func(registrar grpc.ServiceRegistrar) {
+		storagev1.RegisterObjectStorageServer(registrar, server.New(be, hub, probetest.Monitor(t, be)).AdmitComposed(composed))
+	})
 	return storagev1.NewObjectStorageClient(conn)
 }
 

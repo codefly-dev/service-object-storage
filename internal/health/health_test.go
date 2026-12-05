@@ -113,8 +113,10 @@ func TestMonitorFollowsAccess(t *testing.T) {
 // TestMonitorStartsUnready pins startup: a store that never answers must leave
 // readiness NOT_SERVING rather than defaulting to serving.
 func TestMonitorStartsUnready(t *testing.T) {
+	unavailable := httptest.NewServer(http.NotFoundHandler())
+	unavailable.Close()
 	be, err := miniobe.New(context.Background(), backend.Config{
-		Endpoint:  "http://127.0.0.1:1",
+		Endpoint:  unavailable.URL,
 		Bucket:    "probe",
 		AccessKey: "probe",
 		SecretKey: "probe-secret",

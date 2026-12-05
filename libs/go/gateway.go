@@ -7,7 +7,6 @@ import (
 	"github.com/codefly-dev/authority/libraries/authority-client/go/host"
 	"github.com/codefly-dev/core/callertoken"
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
-	"google.golang.org/grpc"
 )
 
 // OpenGateway opens a generated object-storage client for an SDK-resolved
@@ -15,15 +14,11 @@ import (
 // local/mesh transport. A nonempty gateway token accompanies each RPC.
 // Close the returned connection when finished with the client.
 func OpenGateway(ctx context.Context, endpoint, token string) (storagev1.ObjectStorageClient, io.Closer, error) {
-	target, transport, err := host.Endpoint(ctx, endpoint)
-	if err != nil {
-		return nil, nil, err
-	}
-	options := host.DialOptions(transport)
+	var options host.RPCOptions
 	if token != "" {
-		options = append(options, callertoken.DialOption(token))
+		options.Credentials = callertoken.PerRPCCredentials(token)
 	}
-	conn, err := grpc.NewClient(target, options...)
+	conn, err := host.DialEndpoint(ctx, endpoint, options)
 	if err != nil {
 		return nil, nil, err
 	}
