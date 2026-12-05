@@ -36,7 +36,7 @@ spec:
               type: RuntimeDefault
           ports:
             - name: grpc
-              containerPort: 9464
+              containerPort: {{ .Deployment.Parameters.ContainerPort }}
           env:
             # The service identity the CLI binds the environment's service
             # configuration onto: per environment, after this render, it
@@ -45,7 +45,7 @@ spec:
             - name: CODEFLY__SERVICE
               value: "{{ .Name }}"
             - name: SOS_LISTEN
-              value: ":9464"
+              value: ":{{ .Deployment.Parameters.ContainerPort }}"
             - name: SOS_BACKEND
               value: "{{ .Deployment.Parameters.Backend }}"
             - name: SOS_BUCKET
@@ -118,18 +118,18 @@ rendering it as YAML would ship GCS prose into every s3/azure manifest. */}}
           # for specifying no handler.
           startupProbe:
             grpc:
-              port: 9464
+              port: {{ .Deployment.Parameters.ContainerPort }}
               service: codefly.storage.v1.ObjectStorage
             periodSeconds: 2
             failureThreshold: 30
           readinessProbe:
             grpc:
-              port: 9464
+              port: {{ .Deployment.Parameters.ContainerPort }}
             periodSeconds: 5
             timeoutSeconds: 3
           livenessProbe:
             grpc:
-              port: 9464
+              port: {{ .Deployment.Parameters.ContainerPort }}
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 3

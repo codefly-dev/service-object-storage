@@ -45,6 +45,8 @@ type deploymentTemplateParameters struct {
 	AzureAccount string
 }
 
+func (deploymentTemplateParameters) ContainerPort() int { return gatewayContainerPort }
+
 // supportedDeployBackends is the set of backend kinds Deploy knows how to
 // template. It mirrors the gateway's registered backends (minio is honored for
 // deployments that point it at an external endpoint); an out-of-set value is a

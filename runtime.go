@@ -15,9 +15,7 @@ import (
 
 	miniogo "github.com/minio/minio-go/v7"
 	miniocreds "github.com/minio/minio-go/v7/pkg/credentials"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	"github.com/codefly-dev/core/callertoken"
@@ -30,12 +28,14 @@ import (
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
 	"github.com/codefly-dev/core/wool"
 
+	"github.com/codefly-dev/core/network"
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
+	"github.com/codefly-dev/service-object-storage/internal/config"
 )
 
 // gatewayContainerPort is the port the gateway listens on inside its container
 // (SOS_LISTEN default). The agent maps the assigned host port onto it.
-const gatewayContainerPort = 9464
+const gatewayContainerPort = config.GatewayPort
 
 // minioContainerPort is MinIO's S3 API port inside its container.
 const minioContainerPort = 9000
@@ -702,9 +702,7 @@ func (s *Runtime) WaitForReady(ctx context.Context) error {
 	address := instance.Address
 	s.Wool.Debug("waiting for object-storage gateway", wool.Field("address", address))
 
-	conn, err := grpc.NewClient(address,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		callertoken.DialOption(s.gatewayToken))
+	conn, err := network.NativeGRPC(instance, callertoken.PerRPCCredentials(s.gatewayToken))
 	if err != nil {
 		return s.Wool.Wrapf(err, "cannot create gateway client for %s", address)
 	}

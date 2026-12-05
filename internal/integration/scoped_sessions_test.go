@@ -22,7 +22,6 @@ import (
 	"encoding/hex"
 	"io"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -32,16 +31,15 @@ import (
 	"testing"
 	"time"
 
+	agenttesting "github.com/codefly-dev/core/agents/testing"
 	miniogo "github.com/minio/minio-go/v7"
 	miniocreds "github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
 	"github.com/codefly-dev/service-object-storage/internal/backend"
@@ -196,15 +194,10 @@ func newScopedStack(t *testing.T, mode server.ScopedMode, prefix string, presign
 	require.NoError(t, err)
 	hub := events.NewHub()
 	srv := server.New(own, hub, probetest.Monitor(t, own)).WithScoped(server.Scoped{Mode: mode, Manager: stack.manager, Presign: presign})
-	listener := bufconn.Listen(1 << 20)
-	grpcServer := grpc.NewServer()
-	storagev1.RegisterObjectStorageServer(grpcServer, srv)
-	go func() { _ = grpcServer.Serve(listener) }()
-	conn, err := grpc.NewClient("passthrough:///bufnet",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(); grpcServer.Stop(); hub.Close(); _ = own.Close() })
+	t.Cleanup(func() { hub.Close(); _ = own.Close() })
+	conn := agenttesting.GRPCConnection(t, func(registrar grpc.ServiceRegistrar) {
+		storagev1.RegisterObjectStorageServer(registrar, srv)
+	})
 	stack.client = storagev1.NewObjectStorageClient(conn)
 	return stack
 }

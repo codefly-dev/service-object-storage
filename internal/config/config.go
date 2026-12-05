@@ -16,6 +16,10 @@ import (
 	"github.com/codefly-dev/service-object-storage/internal/sessions"
 )
 
+// GatewayPort is the gateway image's listener port. The runtime maps the
+// assigned host port and the deployment maps its service port to this one.
+const GatewayPort = 9464
+
 // Config is the fully resolved server configuration.
 type Config struct {
 	ListenAddr string
@@ -68,7 +72,7 @@ type HealthConfig struct {
 // FromEnv resolves configuration from SOS_* environment variables.
 func FromEnv() (Config, error) {
 	cfg := Config{
-		ListenAddr: env("SOS_LISTEN", ":9464"),
+		ListenAddr: env("SOS_LISTEN", ":"+strconv.Itoa(GatewayPort)),
 		AuthToken:  strings.TrimSpace(os.Getenv("SOS_AUTH_TOKEN")),
 		Backend: backend.Config{
 			Kind:               env("SOS_BACKEND", "minio"),

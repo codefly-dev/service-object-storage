@@ -15,23 +15,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codefly-dev/core/callertoken"
 	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 	"github.com/codefly-dev/core/runners/dockerrun"
 	"github.com/codefly-dev/core/shared"
 	miniogo "github.com/minio/minio-go/v7"
 	miniocreds "github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/codefly-dev/core/resources"
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
+	objectstorage "github.com/codefly-dev/service-object-storage/libs/go"
 )
 
 func TestMinIOPersistentCustody(t *testing.T) {
+	t.Setenv(resources.EnvironmentPrefix, resources.LocalEnvironment().Name)
 	require.NotEmpty(t, os.Getenv("SOS_GATEWAY_IMAGE"), "build and set SOS_GATEWAY_IMAGE to run the custody proof")
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
@@ -51,14 +51,12 @@ func TestMinIOPersistentCustody(t *testing.T) {
 		require.Equal(t, runtimev1.StartStatus_STARTED, started.GetStatus().GetState(), started.GetStatus().GetMessage())
 	}
 	connect := func(token string) storagev1.ObjectStorageClient {
-		endpoint, err := rt.gatewayEnv.ContainerID()
+		instance, err := resources.FindNetworkInstanceInNetworkMappings(ctx, rt.NetworkMappings, rt.GrpcEndpoint, resources.NewNativeNetworkAccess())
 		require.NoError(t, err)
-		out, err := exec.Command("docker", "inspect", "-f", `{{(index (index .NetworkSettings.Ports "9464/tcp") 0).HostPort}}`, endpoint).Output()
-		require.NoError(t, err)
-		conn, err := grpc.NewClient("localhost:"+strings.TrimSpace(string(out)), grpc.WithTransportCredentials(insecure.NewCredentials()), callertoken.DialOption(token))
+		client, conn, err := objectstorage.OpenGateway(ctx, instance.GetAddress(), token)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = conn.Close() })
-		return storagev1.NewObjectStorageClient(conn)
+		return client
 	}
 	client := func() storagev1.ObjectStorageClient { return connect(rt.gatewayToken) }
 	init()

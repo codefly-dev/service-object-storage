@@ -1,0 +1,54 @@
+agent	Dockerfile	9464	Declares the gateway image’s protocol port. Runtime host addresses are allocated independently.
+agent	images/minio/Dockerfile	9000	The bundled MinIO image declares its upstream S3 port. Docker chooses the host mapping.
+agent	internal/config/config.go	9464	Canonical gateway protocol port shared by the container listener, runtime, and deployment templates.
+agent	runtime.go	9000	The provider maps the upstream MinIO image port to the endpoint assigned for the run.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	0.0.0.0:41040	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	0.0.0.0:49773	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	0.0.0.0:56813	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	127.0.0.1:65306	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	host.docker.internal:41040	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	host.docker.internal:49773	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	http://127.0.0.1:41040	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	http://host.docker.internal:41041	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	http://host.docker.internal:65306	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	.lazybox/artifacts/pr-111-live-proof.txt	http://localhost:41040	Captured output of the historical PR 111 native and container run; the ports identify the recorded processes.
+doc	README.md	:9464	Documents the gateway protocol port and an example upstream backend configured by an operator.
+doc	README.md	http://minio:9000	Documents the gateway protocol port and an example upstream backend configured by an operator.
+doc	docs/issue-27-validation.md	http://minio:9000	Historical example of a manifest rendered for the named backend in the issue-27 verification.
+transport	cmd/service-object-storage/auth_test.go	google.golang.org/grpc.NewClient	Checks the actual server interceptors against missing, invalid and explicitly supplied per-call metadata, including the health exemption.
+transport	cmd/service-object-storage/main_test.go	google.golang.org/grpc.NewClient	Owns an in-process server and its client to exercise health RPCs and forced shutdown of a blocked stream.
+transport	internal/egress/egress.go	net.Dialer.DialContext	The gateway egress policy checks the peer at connect time and sends only through its guarded HTTP transport.
+transport	internal/egress/egress.go	net/http.RoundTripper.RoundTrip	The gateway egress policy checks the peer at connect time and sends only through its guarded HTTP transport.
+transport	internal/integration/scoped_sessions_test.go	net/http.DefaultClient.Do	Records signed requests to the live MinIO or sends an issued presigned URL with the exact method and headers under test.
+transport	internal/integration/scoped_sessions_test.go	net/http.DefaultTransport.RoundTrip	Records signed requests to the live MinIO or sends an issued presigned URL with the exact method and headers under test.
+transport	internal/integration/scoped_sessions_test.go	net/http.NewRequest	Records signed requests to the live MinIO or sends an issued presigned URL with the exact method and headers under test.
+transport	libs/go/minio_integration_test.go	net/http.DefaultClient.Do	Exercises a real signed URL returned by the gateway, including its required headers and browser-style GET.
+transport	libs/go/minio_integration_test.go	net/http.Get	Exercises a real signed URL returned by the gateway, including its required headers and browser-style GET.
+transport	libs/go/minio_integration_test.go	net/http.NewRequest	Exercises a real signed URL returned by the gateway, including its required headers and browser-style GET.
+vector	composed_endpoints_test.go	host.docker.internal:56826	Synthetic native/container network mappings assert which address the composition exports.
+vector	composition_test.go	9090	Checks generated connection configurations and Kubernetes service/container port rendering; the rendered manifest is inspected in memory.
+vector	composition_test.go	9464	Checks generated connection configurations and Kubernetes service/container port rendering; the rendered manifest is inspected in memory.
+vector	composition_test.go	http://minio.storage.svc:9000	Checks generated connection configurations and Kubernetes service/container port rendering; the rendered manifest is inspected in memory.
+vector	composition_test.go	localhost:9464	Checks generated connection configurations and Kubernetes service/container port rendering; the rendered manifest is inspected in memory.
+vector	internal/config/config_test.go	127.0.0.1:9000	Inputs and expected values for the environment parser; this test suite does not start a storage backend.
+vector	internal/config/config_test.go	host.docker.internal:45420	Inputs and expected values for the environment parser; this test suite does not start a storage backend.
+vector	internal/egress/egress_test.go	[::1]:9000	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	host.docker.internal:56826	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	http://10.0.0.5:9000	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	http://127.0.0.1:9000	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	http://localhost:9000	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	http://metadata.internal:80	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	http://minio:9000	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/egress/egress_test.go	localhost:9000	Private address and hostname inputs exercise admission and rejection before dialing and parsing of composed endpoints.
+vector	internal/server/binding_internal_test.go	https://8.8.8.8	Binding credential rejection and host recording through an injected transport; the configured host is a value under test.
+vector	internal/server/binding_internal_test.go	https://azure.tenant.example	Binding credential rejection and host recording through an injected transport; the configured host is a value under test.
+vector	internal/server/binding_internal_test.go	https://gcs.tenant.example	Binding credential rejection and host recording through an injected transport; the configured host is a value under test.
+vector	internal/server/binding_internal_test.go	https://minio.tenant.example	Binding credential rejection and host recording through an injected transport; the configured host is a value under test.
+vector	internal/server/binding_internal_test.go	https://s3.tenant.example	Binding credential rejection and host recording through an injected transport; the configured host is a value under test.
+vector	internal/server/binding_test.go	http://localhost:9000	Asserts that an uncomposed loopback destination is denied before contacting a backend.
+vector	internal/server/reasons_test.go	http://localhost:9000	Input used to check the returned structured refusal reason for a disallowed loopback backend.
+vector	libs/go/gateway_test.go	127.0.0.1:9000	Verifies the SDK rejects a plaintext loopback target outside of a local environment before opening a connection.
+vector	tenant_store_test.go	host.docker.internal:9464	Compares resolved native and container configuration values produced from a synthetic mapping; no outbound call is made.
+vector	tenant_store_test.go	http://host.docker.internal:45420	Compares resolved native and container configuration values produced from a synthetic mapping; no outbound call is made.
+vector	tenant_store_test.go	http://localhost:45420	Compares resolved native and container configuration values produced from a synthetic mapping; no outbound call is made.
+vector	tenant_store_test.go	localhost:9464	Compares resolved native and container configuration values produced from a synthetic mapping; no outbound call is made.

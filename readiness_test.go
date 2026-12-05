@@ -8,9 +8,9 @@ import (
 
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
+	objectstorage "github.com/codefly-dev/service-object-storage/libs/go"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	storagev1 "github.com/codefly-dev/service-object-storage/gen/codefly/storage/v1"
 	"github.com/codefly-dev/service-object-storage/internal/backend"
@@ -72,10 +72,10 @@ func TestWaitForReadyRejectsUnreachableBackend(t *testing.T) {
 	ctx := context.Background()
 	address := serveGateway(t, probetest.UnreachableMinIO(t, "readiness"))
 
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	t.Setenv(resources.EnvironmentPrefix, resources.LocalEnvironment().Name)
+	client, conn, err := objectstorage.OpenGateway(ctx, address, "")
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
-	client := storagev1.NewObjectStorageClient(conn)
 
 	caps, err := client.Capabilities(ctx, &storagev1.CapabilitiesRequest{})
 	require.NoError(t, err, "Capabilities is static introspection and still answers")
