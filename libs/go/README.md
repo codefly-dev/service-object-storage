@@ -334,3 +334,9 @@ unset and the package still prints `ok`. Count `--- PASS`.
 - No object tags and no versions: the gateway's contract lists neither.
 - Storage-side sessions are available for MinIO only. S3, GCS and Azure have
   no qualified issuer, and a gateway on one of them refuses scoped sessions.
+
+Use `OpenGateway(ctx, endpoint, token)` to connect a generated gateway client
+to the endpoint resolved by the Codefly SDK. Pass the token from the published
+gateway configuration when authentication is enabled. The returned closer
+owns the connection. Every call uses the shared transport policy and carries
+the gateway token when supplied.
