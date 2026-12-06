@@ -14,7 +14,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.0
 	github.com/aws/smithy-go v1.28.10
 	github.com/codefly-dev/authority/libraries/authority-client/go v0.4.1-0.20261205195935-aa98fa7fbfe6
-	github.com/codefly-dev/core v0.20.4-0.20261205204723-fd503f9f3d45
+	github.com/codefly-dev/core v0.20.5
 	github.com/containerd/errdefs v1.0.0
 	github.com/gofrs/flock v0.13.2
 	github.com/minio/minio-go/v7 v7.4.1
