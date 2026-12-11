@@ -59,7 +59,7 @@ jobs:
       # it is this repository's shipped-platform declaration, asserted against
       # internal/imageevidence.Platforms by TestShippedPlatformsMatchTheReleasePipeline,
       # so evidence can never cover fewer platforms than the release ships.
-      - uses: codefly-dev/core/.github/actions/publish-service-image@ce29e08b80e0a328acb61138faf57a4c58b5049f # v0.19.5
+      - uses: codefly-dev/core/.github/actions/publish-service-image@7b904c2e4940e90676445219e3698761c23fec43 # v0.20.7
         id: publish
         with:
           version: ${{ inputs.version }}
