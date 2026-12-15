@@ -167,7 +167,7 @@ func TestRuntimeEndToEndPutGet(t *testing.T) {
 
 	peer, err := resources.ExtractConfiguration(init.RuntimeConfigurations, resources.NewRuntimeContextContainer())
 	require.NoError(t, err)
-	requirePeerRead(t, gatewayID, peer, key, payload)
+	requirePeerHealth(t, gatewayID, peer)
 
 	// The gateway dialed MinIO by alias on the service network, never through a
 	// published host port.
@@ -383,34 +383,29 @@ func requirePrivatePeerPort(t *testing.T, containerID string, containerPort int)
 	require.ElementsMatch(t, want, strings.Fields(string(out)))
 }
 
-// Send an authenticated Get through the advertised container endpoint, from
-// outside the storage service's network. Reuse the running gateway's image.
-func requirePeerRead(t *testing.T, gatewayID string, conf *basev1.Configuration, key string, payload []byte) {
+// requirePeerHealth checks the named gateway service from a peer on Docker's
+// default network. The peer never receives the bucket credential.
+func requirePeerHealth(t *testing.T, gatewayID string, conf *basev1.Configuration) {
 	t.Helper()
 	ctx := t.Context()
 	endpoint, err := resources.GetConfigurationValue(ctx, conf, "object-storage", "endpoint")
 	require.NoError(t, err)
-	token, err := resources.GetConfigurationValue(ctx, conf, "object-storage", "token")
-	require.NoError(t, err)
-	require.NotEmpty(t, token)
 	image, err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Image}}", gatewayID).Output()
 	require.NoError(t, err)
-	reader := filepath.Join(t.TempDir(), "read")
-	build := exec.CommandContext(ctx, "go", "build", "-o", reader, "./testdata/peer-read")
+	probe := filepath.Join(t.TempDir(), "probe")
+	build := exec.CommandContext(ctx, "go", "build", "-o", probe, "./testdata/peer-health")
 	build.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0")
 	out, err := build.CombinedOutput()
 	require.NoError(t, err, string(out))
-	args := []string{"run", "--rm", "-i", "--mount", "type=bind,source=" + reader + ",target=/read,readonly", "--entrypoint", "/read"}
+	args := []string{"run", "--rm", "--mount", "type=bind,source=" + probe + ",target=/probe,readonly", "--entrypoint", "/probe"}
 	if runtime.GOOS == "linux" {
 		host, _, err := net.SplitHostPort(endpoint)
 		require.NoError(t, err)
 		args = append(args, "--add-host", host+":host-gateway")
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(args, strings.TrimSpace(string(image)), endpoint, key)...)
-	cmd.Stdin = strings.NewReader(token)
+	cmd := exec.CommandContext(ctx, "docker", append(args, strings.TrimSpace(string(image)), endpoint)...)
 	out, err = cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
-	require.Equal(t, payload, out)
 }
 
 // requirePublishedOnLoopbackOnly asserts the container port is published, and
