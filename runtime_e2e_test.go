@@ -27,6 +27,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -85,13 +86,8 @@ func TestRuntimeEndToEndPutGet(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, runtimev1.StartStatus_STARTED, start.GetStatus().GetState(), start.GetStatus().GetMessage())
 
-	// A consumer running in its own container reaches the gateway through
-	// host.docker.internal, which resolves to the bridge gateway on Linux — a
-	// 127.0.0.1-bound port is unreachable there. It must publish on all
-	// interfaces or the container topology this agent advertises is broken; the
-	// token checked below is what keeps that binding from being an open door.
-	// MinIO serves the gateway on the service network instead, so its published
-	// port is for the agent on this host alone and stays loopback-only.
+	// The gateway serves local clients and container peers. Internal MinIO
+	// only needs the host for bootstrap and recovery.
 	gatewayID, err := rt.gatewayEnv.ContainerID()
 	require.NoError(t, err)
 	if branch := os.Getenv("CODEFLY_LOCAL_SOURCE_BRANCH"); branch != "" && os.Getenv(gatewayImageOverrideEnv) == "" {
@@ -103,7 +99,7 @@ func TestRuntimeEndToEndPutGet(t *testing.T) {
 		require.Regexp(t, "^[0-9a-f]{40}$", receipt["org.opencontainers.image.revision"])
 		require.Regexp(t, "^[0-9a-f]{40}$", receipt["dev.codefly.source.tree"])
 	}
-	requirePublishedOnAllInterfaces(t, gatewayID, gatewayContainerPort)
+	requirePrivatePeerPort(t, gatewayID, gatewayContainerPort)
 	minioID, err := rt.minioEnv.ContainerID()
 	require.NoError(t, err)
 	requireMinIOFilesystemOwner(t, rt, minioID)
@@ -168,6 +164,10 @@ func TestRuntimeEndToEndPutGet(t *testing.T) {
 	require.Equal(t, payload, body)
 	require.Equal(t, "text/plain", hdr.GetInfo().GetContentType())
 	require.Equal(t, int64(len(payload)), hdr.GetInfo().GetSize())
+
+	peer, err := resources.ExtractConfiguration(init.RuntimeConfigurations, resources.NewRuntimeContextContainer())
+	require.NoError(t, err)
+	requirePeerRead(t, gatewayID, peer, key, payload)
 
 	// The gateway dialed MinIO by alias on the service network, never through a
 	// published host port.
@@ -304,8 +304,7 @@ func requireUnauthenticatedPeerIsRefused(t *testing.T, endpoint string) {
 //
 // The native runtime context puts the test process on the host, so both the
 // Runtime's readiness probe and the test reach the gateway at localhost:<hostPort>;
-// the gateway container still resolves MinIO through the host.docker.internal
-// bridge address dockerrun injects.
+// the gateway reaches MinIO through its private service network.
 func loadedRuntime(t *testing.T, ctx context.Context) (*Runtime, []*basev1.NetworkMapping, *basev1.RuntimeContext) {
 	t.Helper()
 
@@ -361,26 +360,57 @@ func loadedRuntime(t *testing.T, ctx context.Context) (*Runtime, []*basev1.Netwo
 	return rt, networkMappings, runtimeContext
 }
 
-// requirePublishedOnAllInterfaces asserts the container's port is published on
-// 0.0.0.0, not 127.0.0.1 — the difference between reachable and refused from a
-// consumer container on a Linux bridge network.
-//
-// Docker can publish a single port under more than one host binding (e.g. an
-// IPv6 "::" entry beside the IPv4 "0.0.0.0" one), and their order is not
-// guaranteed, so it ranges over every binding rather than trusting index 0: the
-// IPv4 wildcard must be present and no binding may be loopback-only.
-func requirePublishedOnAllInterfaces(t *testing.T, containerID string, containerPort int) {
+// requirePrivatePeerPort rejects every unexpected host binding, including a
+// wildcard beside the expected loopback binding. Linux needs its bridge too.
+func requirePrivatePeerPort(t *testing.T, containerID string, containerPort int) {
 	t.Helper()
 	out, err := exec.Command("docker", "inspect", "-f",
 		fmt.Sprintf(`{{range (index .NetworkSettings.Ports "%d/tcp")}}{{.HostIp}} {{end}}`, containerPort),
 		containerID).Output()
 	require.NoError(t, err)
-	hostIPs := strings.Fields(string(out))
-	require.NotEmpty(t, hostIPs, "container port %d has no published host binding", containerPort)
-	require.NotContains(t, hostIPs, "127.0.0.1",
-		"container port %d must not be published loopback-only", containerPort)
-	require.Contains(t, hostIPs, "0.0.0.0",
-		"container port %d must publish on all interfaces", containerPort)
+	want := []string{net.IPv4(127, 0, 0, 1).String()}
+	if runtime.GOOS == "linux" {
+		gateways, err := exec.Command("docker", "network", "inspect", "bridge", "-f", `{{range .IPAM.Config}}{{.Gateway}} {{end}}`).Output()
+		require.NoError(t, err)
+		for _, gateway := range strings.Fields(string(gateways)) {
+			if ip := net.ParseIP(gateway); ip.To4() != nil && ip.IsPrivate() {
+				want = append(want, gateway)
+				break
+			}
+		}
+		require.Len(t, want, 2, "Linux needs a private IPv4 bridge gateway")
+	}
+	require.ElementsMatch(t, want, strings.Fields(string(out)))
+}
+
+// Send an authenticated Get through the advertised container endpoint, from
+// outside the storage service's network. Reuse the running gateway's image.
+func requirePeerRead(t *testing.T, gatewayID string, conf *basev1.Configuration, key string, payload []byte) {
+	t.Helper()
+	ctx := t.Context()
+	endpoint, err := resources.GetConfigurationValue(ctx, conf, "object-storage", "endpoint")
+	require.NoError(t, err)
+	token, err := resources.GetConfigurationValue(ctx, conf, "object-storage", "token")
+	require.NoError(t, err)
+	require.NotEmpty(t, token)
+	image, err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Image}}", gatewayID).Output()
+	require.NoError(t, err)
+	reader := filepath.Join(t.TempDir(), "read")
+	build := exec.CommandContext(ctx, "go", "build", "-o", reader, "./testdata/peer-read")
+	build.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0")
+	out, err := build.CombinedOutput()
+	require.NoError(t, err, string(out))
+	args := []string{"run", "--rm", "-i", "--mount", "type=bind,source=" + reader + ",target=/read,readonly", "--entrypoint", "/read"}
+	if runtime.GOOS == "linux" {
+		host, _, err := net.SplitHostPort(endpoint)
+		require.NoError(t, err)
+		args = append(args, "--add-host", host+":host-gateway")
+	}
+	cmd := exec.CommandContext(ctx, "docker", append(args, strings.TrimSpace(string(image)), endpoint, key)...)
+	cmd.Stdin = strings.NewReader(token)
+	out, err = cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.Equal(t, payload, out)
 }
 
 // requirePublishedOnLoopbackOnly asserts the container port is published, and
@@ -558,7 +588,7 @@ func holdPortInDocker(t *testing.T) uint16 {
 
 	name := fmt.Sprintf("sos-port-holder-%d", port)
 	out, err := exec.Command("docker", "run", "-d", "--name", name,
-		"-p", fmt.Sprintf("%d:9464", port), probeImage, "sleep", "300").CombinedOutput()
+		"-p", fmt.Sprintf("%s:%d", listener.Addr(), gatewayContainerPort), probeImage, "sleep", "300").CombinedOutput()
 	require.NoError(t, err, string(out))
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
 	return port

@@ -545,9 +545,9 @@ service-dependencies:
 - **Port and reach.** On a local run, the tenant's MinIO is published on the
   port codefly allocated to `minio`. The reader's mapping therefore names the
   store itself, and its gateway admits exactly that address as a composed
-  endpoint. The port is published on all interfaces, as the gateway's is, so a
-  container can reach it through `host.docker.internal`. The per-run root key
-  guards it.
+  endpoint. The port uses the same private peer mapping as the gateway.
+  Container peers reach it through `host.docker.internal`. The per-run root
+  key guards it.
 - **What a dependent receives.** The tenant's `object-storage` configuration
   group adds:
   - `minio_endpoint`: the http origin, for the dependent's access view.
@@ -777,11 +777,11 @@ the `codefly/storage/v1` gRPC endpoint; it never links a cloud SDK.
   workspace like the containers, removed with them), and the gateway dials MinIO
   there as `http://minio:9000` — never through a published port and
   `host.docker.internal`, which a rootless daemon or a host firewall can refuse.
-  MinIO's published port is bound to 127.0.0.1 for the agent alone; the gateway
-  publishes on all interfaces so a consumer container reaches it over the Docker
-  host bridge on Linux. Each is protected by a per-run credential rather than by
-  the binding — a random MinIO root password, and the gateway token described
-  above. Because presigning is computed by the gateway against the endpoint it
+  Internal MinIO publishes only on loopback. Core publishes the gateway on
+  loopback and, on Linux, also on the Docker daemon's private bridge address
+  for container peers. If no private bridge address is available on Linux,
+  startup fails. The random MinIO root password and gateway token still
+  protect the two services. Because presigning is computed by the gateway against the endpoint it
   dials, a locally presigned URL names `minio:9000`: only a container on the
   service network can fetch it. Creating the bucket proves nothing about the
   gateway: the agent reaches MinIO on localhost with the root credentials, the

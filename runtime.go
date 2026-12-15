@@ -265,7 +265,7 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 // resolveGatewayToken returns the bearer the gateway will enforce and consumers
 // will present. A configured token is honored so an operator who pins one is not
 // silently overridden; otherwise a fresh one is generated per run, which is what
-// stands between the all-interface published port and bucket-wide
+// guards the published port against unauthorized bucket-wide
 // read/write/delete/presign, and which revokes every token a previous run handed
 // out.
 //
@@ -327,16 +327,12 @@ func (s *Runtime) startLocalMinIOWithRelease(ctx context.Context) (unlock func()
 		return nil, s.Wool.Wrapf(err, "cannot bind minio parent service")
 	}
 	runner.WithOutput(os.Stdout)
-	// The published port is for the agent alone (bucket bootstrap, below) and an
-	// operator's recovery tools, so it stays on core's loopback default. The
-	// gateway never dials it: see joinMinIONetwork.
-	runner.WithPortMapping(ctx, s.minioHostPort, minioContainerPort)
-	if s.TenantStoreEndpoint != nil {
-		// Declared as a tenant store: dependents in their own containers reach
-		// it through host.docker.internal, which is the bridge gateway on
-		// Linux, so — as for the gateway — the port is published on all
-		// interfaces, and the per-run root key is what guards it.
-		runner.WithPublicPorts()
+	// Only a tenant store needs direct peer access. Internal MinIO stays on
+	// loopback for bootstrap and recovery. The gateway uses joinMinIONetwork.
+	if s.TenantStoreEndpoint == nil {
+		runner.WithPortMapping(ctx, s.minioHostPort, minioContainerPort)
+	} else if err := runner.WithPeerPortMapping(ctx, s.minioHostPort, minioContainerPort); err != nil {
+		return nil, s.Wool.Wrapf(err, "cannot map tenant store port for local peers")
 	}
 	runner.WithEnvironmentVariables(ctx,
 		resources.Env("MINIO_ROOT_USER", localMinioUser),
@@ -593,13 +589,11 @@ func (s *Runtime) startGateway(ctx context.Context, hostPort uint16, image *reso
 	}
 	runner.WithOutput(os.Stdout)
 	runner.WithUser(gatewayContainerUser)
-	runner.WithPortMapping(ctx, hostPort, gatewayContainerPort)
-	// Consumers running in their own container reach the gateway through
-	// host.docker.internal (the Container network instance the agent advertises),
-	// which resolves to the bridge gateway on Linux — unreachable if the port is
-	// bound only to 127.0.0.1. Publish on all interfaces, as MinIO does; what
-	// makes that safe is SOS_AUTH_TOKEN below, not the binding.
-	runner.WithPublicPorts()
+	// Core routes container peers over the private bridge on Linux and
+	// through loopback forwarding on Desktop. Never fall back to a public bind.
+	if err := runner.WithPeerPortMapping(ctx, hostPort, gatewayContainerPort); err != nil {
+		return s.Wool.Wrapf(err, "cannot map gateway port for local peers")
+	}
 	envs := []*resources.EnvironmentVariable{
 		resources.Env("SOS_LISTEN", fmt.Sprintf(":%d", gatewayContainerPort)),
 		resources.Env("SOS_BACKEND", s.conf.backend),
