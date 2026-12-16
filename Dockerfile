@@ -2,11 +2,11 @@
 # gRPC contract; every cloud backend (S3/GCS/Azure/MinIO) is compiled in and
 # selected at runtime by SOS_BACKEND. The image ships no cloud credentials —
 # those arrive as environment at deploy time.
-# The toolchain is the gateway's standard library. go.mod's `go 1.27.4` already
+# The toolchain is the gateway's standard library. go.mod's `go 1.27.5` already
 # refuses an older one (the image sets GOTOOLCHAIN=local); the build stage is
 # pinned to that patch release by digest so the gateway build is reproducible
 # rather than resolved from a floating `golang:1.27` tag.
-FROM golang:1.27.4@sha256:205c7636d74e0ffbe3d007162df7d74f859f5a8c8322dfb9f907977686c126cf AS build
+FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

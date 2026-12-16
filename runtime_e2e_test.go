@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -40,6 +41,7 @@ import (
 	dockerrun "github.com/codefly-dev/core/runners/dockerrun"
 	"github.com/codefly-dev/core/shared"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2/google"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -440,6 +442,13 @@ func TestGCSCredentialProjection(t *testing.T) {
 	hostDir := t.TempDir()
 	keyFile := path.Join(hostDir, "gcs-key.json")
 	key := disposableServiceAccountKey(t)
+	// Reject a cloud token endpoint before the gateway starts its background probe.
+	jwt, err := google.JWTConfigFromJSON(key)
+	require.NoError(t, err)
+	tokenURL, err := url.Parse(jwt.TokenURL)
+	require.NoError(t, err)
+	require.True(t, net.ParseIP(tokenURL.Hostname()).IsLoopback(), "credential projection must stay on container loopback")
+	require.Equal(t, "0", tokenURL.Port(), "the fixture must never reach a token service")
 	require.NoError(t, os.WriteFile(keyFile, key, 0o600))
 	digest := fmt.Sprintf("%x", sha256.Sum256(key))
 
@@ -529,7 +538,9 @@ func disposableServiceAccountKey(t *testing.T) []byte {
 		"project_id":   "codefly-projection-test",
 		"private_key":  string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 		"client_email": "projection-test@codefly-projection-test.iam.gserviceaccount.com",
-		"token_uri":    "https://oauth2.googleapis.com/token",
+		// The readiness probe tries to exchange a JWT even for a fabricated
+		// key. Loopback port zero has no token service inside the container.
+		"token_uri": "https://" + net.JoinHostPort(loopbackHosts[0], "0") + "/token",
 	})
 	require.NoError(t, err)
 	return blob
