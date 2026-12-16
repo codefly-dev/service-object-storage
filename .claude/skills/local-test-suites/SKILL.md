@@ -118,6 +118,12 @@ it is not a fast loop — narrow it while iterating: `-run TestImageSBOM` for th
 evidence path, `-run TestRuntimeEndToEnd` for the put/get lifecycle,
 `-run TestMinIO` for the custody proofs.
 
+The GCS projection test uses a disposable key. Its OAuth token URL points to
+container loopback on port zero so the gateway's background readiness probe
+cannot exchange a JWT with Google. A refused token exchange is expected here.
+This test checks the file mount, permissions and cleanup. It gives no evidence
+about access to a live bucket.
+
 **An overloaded Docker daemon fails this suite in a way that reads like a
 product bug.** The daemon is shared with every other agent session on the
 machine. Under load, the gateway starts and logs `backend access: SERVING`, and
